@@ -1,11 +1,11 @@
-library(patchFPCA)
+library(patchOPCA)
 
-raw_dir <- Sys.getenv("PATCHFPCA_RAW_DIR", unset = NA_character_)
-reordered_dir <- Sys.getenv("PATCHFPCA_REORDERED_DIR", unset = NA_character_)
+raw_dir <- Sys.getenv("PATCHOPCA_RAW_DIR", unset = NA_character_)
+reordered_dir <- Sys.getenv("PATCHOPCA_REORDERED_DIR", unset = NA_character_)
 
 if (is.na(raw_dir) || is.na(reordered_dir)) {
   stop(
-    "Set PATCHFPCA_RAW_DIR and PATCHFPCA_REORDERED_DIR before running.",
+    "Set PATCHOPCA_RAW_DIR and PATCHOPCA_REORDERED_DIR before running.",
     call. = FALSE
   )
 }

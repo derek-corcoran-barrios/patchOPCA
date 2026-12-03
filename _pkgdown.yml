@@ -1,0 +1,52 @@
+url: https://derek-corcoran-barrios.github.io/patchFPCA/
+
+template:
+  bootstrap: 5
+
+development:
+  mode: release
+
+reference:
+  - title: Example data and patch distances
+    contents:
+      - opca_demo
+      - build_patch_distances
+      - reorder_distance_data
+      - reorder_distance_file
+      - reorder_distance_files
+      - read_reordered_data
+      - extract_distances
+      - clean_species_name
+
+  - title: Fitting and projection
+    contents:
+      - default_opca_schemes
+      - pool_distance_profiles
+      - fit_patch_opca
+      - project_patch_opca
+      - run_opca_analysis
+      - run_all_opca
+      - run_opca_sensitivity
+      - save_opca_results
+
+  - title: Comparing habitat definitions
+    contents:
+      - component_share_table
+      - compare_centering
+      - compare_loading_shapes
+      - check_loading_constancy
+      - local_regional_test
+      - local_regional_test_nomedian
+      - cosine_similarity
+      - compare_mapping_invariance
+      - compare_quality_invariance
+      - interaction_distance
+      - species_centroid_table
+      - species_rank_correlations
+      - rank_species_across_scenarios
+      - summarize_patch_metrics
+      - landscape_correlations
+
+  - title: Spatial models
+    contents:
+      - render_spatial_report

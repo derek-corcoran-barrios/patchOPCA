@@ -1,81 +1,62 @@
 # Reproducible manuscript analysis
 
-Run the scripts in numeric order after setting these environment variables:
+The repository README walks through the package with runnable simulated data.
+For the revised manuscript, run `patchOPCA::run_opca_sensitivity()` on the
+0 m, 10 m and 20 m distance exports using five, four and three neighbours.
+Pass the classical landscape summary CSV for each correction to generate
+rank and metric correlations alongside the OPCA tables and figures.
 
-- `PATCHFPCA_RAW_DIR`: raw per-species distance RDS files.
-- `PATCHFPCA_REORDERED_DIR`: destination/source for reordered RDS files.
-- `PATCHFPCA_RESULTS_DIR`: destination for model outputs and diagnostics.
+The earlier scripts `01_reorder_data.R`, `02_run_opca.R` and
+`03_hypothesis_tests.R` remain available for a single correction. They use
+the environment variables `PATCHOPCA_RAW_DIR`, `PATCHOPCA_REORDERED_DIR`
+and `PATCHOPCA_RESULTS_DIR`. Keep the corrections in separate reordered
+directories when using those scripts.
 
-The package defaults reproduce the supplied scripts: five ordered neighbours,
-`log1p()` transformation, species-balanced training samples, seed 37, and
-`center = FALSE`, `scale. = FALSE`.
+## Spatial report
 
-`02_run_fpca.R` also includes an optional loop for the conventional centred
-sensitivity analysis. This should be run before submission because uncentred
-component shares are shares of origin-based inertia, whereas centred component
-shares are variance shares around column means.
-
-## Spatial-autocorrelation report
-
-`04_spatial_autocorrelation.Rmd` implements the manuscript's spatial robustness
-analysis. It:
-
-- rebuilds each final 0 m, 10 m, or 20 m patch from the original shapefile and
-  the matching `PolygonToFinal*` lookup;
-- joins corrected patch area and patch-level FPCA1 by `final_id`;
-- replaces linear `x + y + x:y` terms in variation partitioning with selected
-  dbMEM variables;
-- fits the same species mixed model without and with an sdmTMB Matern SPDE
-  spatial field;
-- checks mesh resolution and point-on-surface versus centroid support; and
-- compares grouped DHARMa Moran tests before and after spatial modelling.
-
-The report defaults to the 20 m correction. Change `merge_variant` to `zero` or
-`10m` only if `02_run_fpca.R` was run from the corresponding corrected distance
-files. The report deliberately stops when the patch IDs and selected correction
-do not match.
-
-Keep the 0 m, 10 m, and 20 m reordered distance files in separate input
-directories. Do not pass a directory containing all three variants to
-`read_reordered_data()`, because files from different patch definitions share
-the same six scenario tokens and would otherwise be pooled together.
-
-If the package is installed, render from any working directory with the public
-wrapper. `project_root` should be the directory containing `Results/` and
-`Species_PatchDistances/` (or the parent of whatever paths you supply):
+The revised manuscript uses unbuffered patches for the main analyses and
+10 m patch merging for the sensitivity analysis. Fit the report separately
+for each correction and area specification. The 10 m report runs 500 grouped
+DHARMa simulations by default, while the 0 m report disables them.
 
 ```r
-patchFPCA::render_spatial_report(
-  project_root = "/path/to/your/analysis-project",
-  fpca_results_dir = "Results",
-  patch_dir = "Species_PatchDistances",
-  spatial_output_dir = "Results/spatial_autocorrelation",
-  merge_variant = "20m"
-)
+for (correction in c("zero", "10m")) {
+  for (area in c("log1p_ha", "log_m2")) {
+    patchOPCA::render_spatial_report(
+      project_root = "/path/to/ButterflyHabitats",
+      opca_results_dir = file.path("Results/OPCA", correction),
+      patch_dir = "Species_PatchDistances",
+      merge_variant = correction,
+      area_transform = area,
+      output_format = "html"
+    )
+  }
+}
 ```
 
-The wrapper locates the files with `system.file()`, copies the Rmd, helper, and
-bibliography to a writable `spatial-report/<merge_variant>/` directory, and
-renders a variant-named PDF there. In an installed package, do not use the source-tree path
-`inst/analysis/04_spatial_autocorrelation.Rmd` directly.
+Each run uses its own correction and area-specific report directory and
+output tables. Use `output_format = "pdf"` if LaTeX is available. The score
+RDS produced by the sensitivity workflow and full results from
+`save_opca_results()` both work. Each score file must use the same patch
+correction as the polygon lookup and area files.
 
-Package developers working from a source checkout can instead render from the
-package root:
+The report exports coordinate-trend and dbMEM variance partitions,
+fixed effects and AIC for the nonspatial, trend and SPDE fits, polygon support
+and mesh comparisons, model sanity logs and grouped Moran tests for the runs
+with simulations enabled.
 
-```r
-rmarkdown::render(
-  "inst/analysis/04_spatial_autocorrelation.Rmd",
-  params = list(
-    project_root = ".",
-    fpca_results_dir = "Results",
-    patch_dir = "Species_PatchDistances",
-    spatial_output_dir = "Results/spatial_autocorrelation",
-    merge_variant = "20m"
-  ),
-  output_file = "patchFPCA_spatial_autocorrelation.pdf"
-)
-```
+## Checks against the supplied supplement
 
-The report writes model objects, tables, a run manifest, and the assembled
-model data to `spatial_output_dir`. Generated PDF/TeX/cache files and result
-folders should remain outside version control.
+The archived 10 m and 20 m distance exports produce 3,345,189 and 2,899,522
+five-rank patch scores, respectively. All six habitat definitions and all
+three neighbour counts were fitted for both corrections. The cosine
+similarities and angles match Supplementary Tables 3b and 3c to the printed
+precision.
+
+In Supplementary Tables 2b and 2c, exchanging the Medium and Low labels
+within each mapping makes the printed loading-shape statistics agree with the
+distance exports at every neighbour count. The package uses the input file
+labels, which agree with Tables 3b and 3c. The five-rank 10 m narrow-Medium
+loading column in Supplementary Table 1.b.1 also differs from the rerun.
+The other 10 m and 20 m loadings agree within 0.00001 after aligning OPCA2
+signs.

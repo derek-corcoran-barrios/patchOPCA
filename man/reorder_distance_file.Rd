@@ -10,7 +10,8 @@ reorder_distance_file(
   id_col = "final_id_1",
   neighbor_col = "final_id_2",
   distance_col = "distance_m",
-  min_neighbors = 5L
+  min_neighbors = 5L,
+  max_neighbors = NULL
 )
 }
 \arguments{
@@ -25,6 +26,8 @@ reorder_distance_file(
 \item{distance_col}{Name of the numeric distance column.}
 
 \item{min_neighbors}{Minimum number of records required for a focal patch.}
+
+\item{max_neighbors}{Optional limit on the number of ranks retained.}
 }
 \value{
 A one-row manifest describing the written files.

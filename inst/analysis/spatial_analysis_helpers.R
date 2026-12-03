@@ -2,13 +2,14 @@
 #
 # These functions deliberately keep connectivity geometry and residual spatial
 # structure separate. Edge-to-edge distances are used upstream to construct
-# FPCA scores. Spatial covariates here are derived from representative patch
+# OPCA scores. Spatial covariates here are derived from representative patch
 # locations and are never constructed from the edge-distance response matrix.
 
-required_spatial_packages <- function() {
+required_spatial_packages <- function(residual_nsim = 500) {
   c(
     "sf", "dplyr", "readr", "ggplot2",
-    "vegan", "adespatial", "sdmTMB", "DHARMa", "knitr"
+    "vegan", "adespatial", "sdmTMB", "knitr",
+    if (residual_nsim > 0) "DHARMa"
   )
 }
 
@@ -82,35 +83,45 @@ spatial_variant_spec <- function(variant = c("zero", "10m", "20m")) {
   )
 }
 
-read_fpca_patch_scores <- function(results_dir, results_file = NULL) {
+read_opca_patch_scores <- function(results_dir, results_file = NULL, merge_variant = NULL) {
   if (is.null(results_file)) {
-    results_file <- file.path(results_dir, "patch_fpca_results.rds")
+    results_file <- file.path(results_dir, "patch_opca_results.rds")
+    legacy_file <- file.path(results_dir, "patch_fpca_results.rds")
+    if (!file.exists(results_file) && file.exists(legacy_file)) results_file <- legacy_file
   }
   if (!file.exists(results_file)) {
     stop(
-      "Missing patch-level FPCA results: ", results_file,
-      ". Set fpca_results_dir to the directory containing this file, or ",
-      "generate it with patchFPCA::save_fpca_results().",
+      "Missing patch-level OPCA results: ", results_file,
+      ". Set opca_results_dir to the directory containing this file, or ",
+      "generate it with patchOPCA::save_opca_results().",
       call. = FALSE
     )
   }
 
   results <- readRDS(results_file)
   if (!is.list(results) || is.null(names(results))) {
-    stop("patch_fpca_results.rds must contain a named result list.", call. = FALSE)
+    stop("patch_opca_results.rds must contain a named result list.", call. = FALSE)
+  }
+
+  score_variant <- attr(results, "settings")$merge_variant
+  if (!is.null(merge_variant) && !is.null(score_variant) &&
+      !identical(score_variant, merge_variant)) {
+    stop("Score file uses the ", score_variant, " correction; report requested ",
+         merge_variant, ".", call. = FALSE)
   }
 
   rows <- lapply(names(results), function(scenario) {
     result <- results[[scenario]]
-    dat <- result$fpca_patch_df
+    dat <- result$opca_patch_df
+    if (is.null(dat)) dat <- result$fpca_patch_df
     if (is.null(dat) || !nrow(dat)) return(NULL)
 
-    score_col <- intersect(c("FPCA1", "PC1"), names(dat))
+    score_col <- intersect(c("OPCA1", "FPCA1", "PC1"), names(dat))
     id_col <- intersect(c("final_id_1", "final_id", "patch_id"), names(dat))
     if (!length(score_col) || !length(id_col)) {
       stop(
         "Scenario ", scenario,
-        " lacks a FPCA1/PC1 score or final patch identifier.",
+        " lacks an OPCA1 score or final patch identifier.",
         call. = FALSE
       )
     }
@@ -125,7 +136,7 @@ read_fpca_patch_scores <- function(results_dir, results_file = NULL) {
       stop("Scenario ", scenario, " lacks a species column.", call. = FALSE)
     }
 
-    # PCA signs are arbitrary. Orient FPCA1 so larger scores consistently mean
+    # PCA signs are arbitrary. Orient OPCA1 so larger scores consistently mean
     # shorter distances / greater structural connectivity. For the observed
     # positive, same-sign PC1 loadings this reverses the raw score sign.
     loadings <- result$loadings
@@ -136,7 +147,7 @@ read_fpca_patch_scores <- function(results_dir, results_file = NULL) {
     } else {
       warning(
         "Scenario ", scenario,
-        " has no loadings; FPCA1 sign was retained. Check its interpretation."
+        " has no loadings; OPCA1 sign was retained. Check its interpretation."
       )
     }
 
@@ -152,16 +163,16 @@ read_fpca_patch_scores <- function(results_dir, results_file = NULL) {
         pretty_species_name(species_id)
       },
       final_id = as.character(dat[[id_col]]),
-      FPCA1_raw = as.numeric(dat[[score_col]]),
-      FPCA1 = multiplier * as.numeric(dat[[score_col]]),
-      fpca_orientation_multiplier = multiplier,
+      OPCA1_raw = as.numeric(dat[[score_col]]),
+      OPCA1 = multiplier * as.numeric(dat[[score_col]]),
+      opca_orientation_multiplier = multiplier,
       stringsAsFactors = FALSE
     )
   })
 
   scores <- dplyr::bind_rows(rows)
   if (!nrow(scores)) {
-    stop("No patch-level FPCA tables were found in the result object.", call. = FALSE)
+    stop("No patch-level OPCA tables were found in the result object.", call. = FALSE)
   }
 
   key <- c("species_id", "mapping", "quality", "final_id")
@@ -170,7 +181,7 @@ read_fpca_patch_scores <- function(results_dir, results_file = NULL) {
     dplyr::filter(.data$n > 1L)
   if (nrow(duplicates)) {
     stop(
-      "FPCA patch identifiers are duplicated within species/scenario. First duplicate: ",
+      "OPCA patch identifiers are duplicated within species/scenario. First duplicate: ",
       paste(unlist(duplicates[1L, key]), collapse = " / "),
       call. = FALSE
     )
@@ -264,7 +275,7 @@ read_final_patch_geometry <- function(
   }
 
   final_polygons <- polygons |>
-    dplyr::select(.data$polygon_id) |>
+    dplyr::select("polygon_id") |>
     dplyr::left_join(lookup, by = "polygon_id") |>
     dplyr::group_by(.data$final_id) |>
     dplyr::summarise(n_source_polygons = dplyr::n(), .groups = "drop") |>
@@ -278,6 +289,7 @@ read_final_patch_geometry <- function(
   centroid <- suppressWarnings(sf::st_centroid(final_polygons))
   point_xy <- sf::st_coordinates(point_surface)
   centroid_xy <- sf::st_coordinates(centroid)
+  point_lonlat <- sf::st_coordinates(sf::st_transform(point_surface, 4326))
 
   final_polygons$species_id <- species_id
   final_polygons$mapping <- mapping
@@ -295,6 +307,8 @@ read_final_patch_geometry <- function(
   final_polygons$area_km2 <- final_polygons$area_sq_m / 1e6
   final_polygons$perimeter_km <- perimeter_m / 1000
   final_polygons$compactness <- compactness
+  final_polygons$longitude <- point_lonlat[, 1L]
+  final_polygons$latitude <- point_lonlat[, 2L]
   final_polygons$point_X_km <- point_xy[, 1L] / 1000
   final_polygons$point_Y_km <- point_xy[, 2L] / 1000
   final_polygons$centroid_X_km <- centroid_xy[, 1L] / 1000
@@ -342,8 +356,8 @@ assemble_spatial_analysis_data <- function(
       dplyr::select(dplyr::all_of(join_key)) |>
       utils::head(8L)
     stop(
-      "FPCA IDs do not match the selected geometry/area variant. ",
-      "This usually means that FPCA was run on a different 0 m/10 m/20 m correction. ",
+      "OPCA IDs do not match the selected geometry/area variant. ",
+      "This usually means that OPCA was run on a different 0 m/10 m/20 m correction. ",
       "Examples:\n", paste(utils::capture.output(print(examples)), collapse = "\n"),
       call. = FALSE
     )
@@ -353,14 +367,15 @@ assemble_spatial_analysis_data <- function(
     dplyr::inner_join(scores, by = join_key)
 
   if (!nrow(analysis_sf)) {
-    stop("No FPCA rows matched the final patch geometries.", call. = FALSE)
+    stop("No OPCA rows matched the final patch geometries.", call. = FALSE)
   }
   analysis_sf
 }
 
-prepare_model_data <- function(analysis_sf) {
+prepare_model_data <- function(analysis_sf, area_transform = c("log_m2", "log1p_ha")) {
+  area_transform <- match.arg(area_transform)
   dat <- sf::st_drop_geometry(analysis_sf)
-  dat$mapping <- stats::relevel(factor(dat$mapping), ref = "broad")
+  dat$mapping <- factor(dat$mapping, levels = c("broad", "narrow"))
   dat$quality <- factor(dat$quality, levels = c("High", "Medium", "Low"))
   dat$species <- factor(dat$species)
   dat$scenario <- factor(
@@ -370,30 +385,39 @@ prepare_model_data <- function(analysis_sf) {
       "narrow_High", "narrow_Medium", "narrow_Low"
     )
   )
-  if (any(!is.finite(dat$area_sq_m)) || any(dat$area_sq_m <= 0)) {
+  if (any(!is.finite(dat$area_sq_m) | dat$area_sq_m <= 0)) {
     stop("Patch areas must be positive and finite before log transformation.", call. = FALSE)
   }
-  if (!is.finite(stats::sd(dat$FPCA1)) || stats::sd(dat$FPCA1) == 0) {
-    stop("FPCA1 has no finite variation and cannot be standardized.", call. = FALSE)
-  }
-  dat$log_area <- log(dat$area_sq_m)
-  if (!is.finite(stats::sd(dat$log_area)) || stats::sd(dat$log_area) == 0) {
-    stop("Log patch area has no finite variation and cannot be standardized.", call. = FALSE)
-  }
-  dat$log_area_z <- as.numeric(scale(dat$log_area))
-  dat$FPCA1_z <- as.numeric(scale(dat$FPCA1))
-
-  required <- c(
-    "FPCA1_z", "log_area_z", "point_X_km", "point_Y_km",
-    "centroid_X_km", "centroid_Y_km", "species", "mapping", "quality"
+  required_numeric <- c(
+    "OPCA1", "longitude", "latitude", "point_X_km", "point_Y_km",
+    "centroid_X_km", "centroid_Y_km"
   )
-  keep <- stats::complete.cases(dat[, required, drop = FALSE])
-  if (any(!keep)) {
-    warning(sum(!keep), " incomplete rows were omitted from model data.")
-    dat <- dat[keep, , drop = FALSE]
-  }
+  keep <- Reduce(`&`, lapply(dat[required_numeric], is.finite)) &
+    stats::complete.cases(dat[c("species", "mapping", "quality")])
+  if (any(!keep)) warning(sum(!keep), " incomplete rows were omitted from model data.")
+  dat <- droplevels(dat[keep, , drop = FALSE])
   if (nrow(dat) < 20L) stop("Too few complete patch observations.", call. = FALSE)
+
+  standardize <- function(x, column) {
+    spread <- stats::sd(x)
+    if (!is.finite(spread) || spread == 0) {
+      stop(column, " has no finite variation and cannot be standardized.", call. = FALSE)
+    }
+    (x - mean(x)) / spread
+  }
+  dat$log_area <- switch(
+    area_transform, log_m2 = log(dat$area_sq_m), log1p_ha = log1p(dat$area_sq_m / 1e4)
+  )
+  dat$log_area_z <- standardize(dat$log_area, "Transformed patch area")
+  dat$OPCA1_z <- standardize(dat$OPCA1, "OPCA1")
+  dat$longitude_z <- standardize(dat$longitude, "Longitude")
+  dat$latitude_z <- standardize(dat$latitude, "Latitude")
   dat
+}
+
+coordinate_trend_block <- function(data) {
+  matrix <- stats::model.matrix(~ longitude_z * latitude_z, data = data)
+  list(matrix = matrix[, -1L, drop = FALSE])
 }
 
 geometry_support_summary <- function(model_data) {
@@ -431,13 +455,12 @@ select_mem_block <- function(
     data,
     xy_cols,
     grid_km = 10,
-    ecological_formula = FPCA1_z ~ log_area_z + species + mapping + quality,
+    ecological_formula = OPCA1_z ~ log_area_z + species + mapping + quality,
     method = c("MIR", "FWD"),
     nperm = 999,
     nperm_global = 9999) {
   method <- match.arg(method)
-  ecological_fit <- stats::lm(ecological_formula, data = data)
-  residual_value <- stats::residuals(ecological_fit)
+  residual_value <- stats::residuals(stats::lm(ecological_formula, data = data, model = FALSE))
   cell_id <- assign_spatial_cells(data, xy_cols = xy_cols, grid_km = grid_km)
 
   cell_data <- data.frame(
@@ -498,88 +521,47 @@ select_mem_block <- function(
     all_mem_count = ncol(as.matrix(mem_all)),
     selected_mem_count = ncol(selected),
     selection = selection,
-    ecological_fit = ecological_fit,
     xy_cols = xy_cols,
     grid_km = grid_km,
     method = method
   )
 }
 
-adjusted_r2 <- function(model) {
-  value <- vegan::RsquareAdj(model)$adj.r.squared
-  if (length(value)) as.numeric(value) else NA_real_
-}
-
-run_variance_partition <- function(data, mem_block) {
-  if (nrow(mem_block$matrix) != nrow(data)) {
-    stop("MEM rows do not match the model data.", call. = FALSE)
+run_variance_partition <- function(data, spatial_block) {
+  if (nrow(spatial_block$matrix) != nrow(data)) {
+    stop("Spatial block rows do not match the model data.", call. = FALSE)
   }
-  response <- matrix(data$FPCA1_z, ncol = 1L)
-  colnames(response) <- "FPCA1_z"
+  response <- data$OPCA1_z
   area <- data.frame(log_area_z = data$log_area_z)
-  species <- as.data.frame(
-    stats::model.matrix(~ species, data = data)[, -1L, drop = FALSE]
-  )
-  habitat <- as.data.frame(stats::model.matrix(~ mapping + quality, data = data)[, -1L, drop = FALSE])
-  spatial <- as.data.frame(mem_block$matrix)
+  species <- stats::model.matrix(~ species, data = data)[, -1L, drop = FALSE]
+  habitat <- stats::model.matrix(~ mapping + quality, data = data)[, -1L, drop = FALSE]
+  spatial <- spatial_block$matrix
 
-  blocks <- list(Area = area, Species = species, Habitat = habitat)
-  if (ncol(spatial)) blocks$Spatial <- spatial
-  combined <- do.call(cbind, blocks)
-  full_fit <- vegan::rda(response, combined)
-  full_adjusted_r2 <- adjusted_r2(full_fit)
-
-  table_rows <- lapply(names(blocks), function(block_name) {
-    target <- blocks[[block_name]]
-    other_names <- setdiff(names(blocks), block_name)
-    others <- if (length(other_names)) {
-      do.call(cbind, blocks[other_names])
-    } else {
-      NULL
-    }
-    marginal_fit <- vegan::rda(response, target)
-    unique_fit <- if (is.null(others)) {
-      marginal_fit
-    } else {
-      vegan::rda(response, target, others)
-    }
-    data.frame(
-      block = block_name,
-      marginal_adjusted_r2 = adjusted_r2(marginal_fit),
-      unique_adjusted_r2 = adjusted_r2(unique_fit),
-      stringsAsFactors = FALSE
-    )
-  })
-  partition_table <- dplyr::bind_rows(table_rows)
-  if (!"Spatial" %in% partition_table$block) {
-    partition_table <- dplyr::bind_rows(
-      partition_table,
-      data.frame(
-        block = "Spatial",
-        marginal_adjusted_r2 = 0,
-        unique_adjusted_r2 = 0,
-        stringsAsFactors = FALSE
-      )
-    )
+  if (ncol(spatial)) {
+    partition <- vegan::varpart(response, area, species, habitat, spatial)
+    blocks <- c("Area", "Species", "Habitat", "Spatial")
+  } else {
+    partition <- vegan::varpart(response, area, species, habitat)
+    blocks <- c("Area", "Species", "Habitat")
   }
-  partition_table$full_model_adjusted_r2 <- full_adjusted_r2
 
-  varpart <- switch(
-    as.character(length(blocks)),
-    `3` = vegan::varpart(response, blocks[[1L]], blocks[[2L]], blocks[[3L]]),
-    `4` = vegan::varpart(
-      response,
-      blocks[[1L]], blocks[[2L]], blocks[[3L]], blocks[[4L]]
-    ),
-    stop("Variance partitioning requires three or four blocks.", call. = FALSE)
+  # varpart lists each block first, followed by the combinations and full fit.
+  fractions <- partition$part
+  rows <- seq_along(blocks)
+  full <- utils::tail(fractions$fract$Adj.R.square, 1L)
+  table <- data.frame(
+    block = blocks,
+    marginal_adjusted_r2 = fractions$fract$Adj.R.square[rows],
+    unique_adjusted_r2 = fractions$indfract$Adj.R.square[rows],
+    full_model_adjusted_r2 = full
   )
-  list(
-    varpart = varpart,
-    table = partition_table,
-    full_fit = full_fit,
-    blocks = blocks,
-    response = response
-  )
+  if (!ncol(spatial)) {
+    table <- rbind(table, data.frame(
+      block = "Spatial", marginal_adjusted_r2 = 0, unique_adjusted_r2 = 0,
+      full_model_adjusted_r2 = full
+    ))
+  }
+  list(varpart = partition, table = table, block_names = blocks)
 }
 
 varpart_fraction_table <- function(partition, support) {
@@ -591,41 +573,51 @@ varpart_fraction_table <- function(partition, support) {
   rownames(fractions) <- NULL
   fractions$support <- support
   fractions |>
-    dplyr::relocate(.data$support, .data$fraction)
+    dplyr::relocate("support", "fraction")
 }
 
 fit_spde_suite <- function(
     data,
     xy_cols = c("point_X_km", "point_Y_km"),
     cutoffs_km = c(10, 20, 40),
-    formula = FPCA1_z ~ log_area_z + mapping + quality + (1 | species)) {
+    formula = OPCA1_z ~ log_area_z + mapping + quality + (1 | species),
+    include_trend = FALSE,
+    nonspatial = NULL) {
   cutoffs_km <- sort(unique(as.numeric(cutoffs_km)))
-  if (any(!is.finite(cutoffs_km)) || any(cutoffs_km <= 0)) {
+  if (!length(cutoffs_km) || any(!is.finite(cutoffs_km)) || any(cutoffs_km <= 0)) {
     stop("Mesh cutoffs must be positive finite numbers.", call. = FALSE)
   }
 
-  nonspatial <- sdmTMB::sdmTMB(
-    formula = formula,
-    data = data,
-    family = stats::gaussian(),
-    spatial = "off"
-  )
+  if (is.null(nonspatial)) {
+    nonspatial <- sdmTMB::sdmTMB(
+      formula = formula, data = data, family = stats::gaussian(),
+      spatial = "off", reml = FALSE
+    )
+  }
+  trend <- if (isTRUE(include_trend)) {
+    trend_formula <- stats::update.formula(formula, . ~ . + longitude_z * latitude_z)
+    sdmTMB::sdmTMB(
+      formula = trend_formula, data = data, family = stats::gaussian(),
+      spatial = "off", reml = FALSE
+    )
+  }
   meshes <- lapply(cutoffs_km, function(cutoff) {
     sdmTMB::make_mesh(data, xy_cols = xy_cols, cutoff = cutoff)
   })
-  spatial <- Map(function(mesh, cutoff) {
+  spatial <- lapply(meshes, function(mesh) {
     sdmTMB::sdmTMB(
       formula = formula,
       data = data,
       mesh = mesh,
       family = stats::gaussian(),
-      spatial = "on"
+      spatial = "on", reml = FALSE
     )
-  }, meshes, cutoffs_km)
+  })
   names(meshes) <- paste0("cutoff_", cutoffs_km, "km")
   names(spatial) <- names(meshes)
   list(
     nonspatial = nonspatial,
+    trend = trend,
     spatial = spatial,
     meshes = meshes,
     cutoffs_km = cutoffs_km,
@@ -650,22 +642,22 @@ mesh_vertex_count <- function(mesh) {
 }
 
 tidy_spde_suite <- function(suite, confidence = 0.95) {
-  fixed <- dplyr::bind_rows(
+  models <- c(list(nonspatial = suite$nonspatial), suite$spatial)
+  labels <- c("nonspatial", rep("SPDE", length(suite$spatial)))
+  cutoffs <- c(NA_real_, suite$cutoffs_km)
+  vertices <- c(NA_integer_, vapply(suite$meshes, mesh_vertex_count, integer(1L)))
+  if (!is.null(suite$trend)) {
+    models <- append(models, list(trend = suite$trend), after = 1L)
+    labels <- append(labels, "coordinate_trend", after = 1L)
+    cutoffs <- append(cutoffs, NA_real_, after = 1L)
+    vertices <- append(vertices, NA_integer_, after = 1L)
+  }
+  fixed <- dplyr::bind_rows(Map(function(fit, label, cutoff) {
     dplyr::mutate(
-      as.data.frame(sdmTMB::tidy(suite$nonspatial, conf.int = TRUE, conf.level = confidence)),
-      model = "nonspatial",
-      cutoff_km = NA_real_
-    ),
-    dplyr::bind_rows(lapply(seq_along(suite$spatial), function(i) {
-      dplyr::mutate(
-        as.data.frame(sdmTMB::tidy(
-          suite$spatial[[i]], conf.int = TRUE, conf.level = confidence
-        )),
-        model = "SPDE",
-        cutoff_km = suite$cutoffs_km[[i]]
-      )
-    }))
-  )
+      as.data.frame(sdmTMB::tidy(fit, conf.int = TRUE, conf.level = confidence)),
+      model = label, cutoff_km = cutoff
+    )
+  }, models, labels, cutoffs))
 
   random_parameters <- dplyr::bind_rows(lapply(seq_along(suite$spatial), function(i) {
     dplyr::mutate(
@@ -678,24 +670,34 @@ tidy_spde_suite <- function(suite, confidence = 0.95) {
     )
   }))
 
-  aic <- dplyr::bind_rows(
-    data.frame(
-      model = "nonspatial",
-      cutoff_km = NA_real_,
-      AIC = stats::AIC(suite$nonspatial),
-      mesh_vertices = NA_integer_
-    ),
-    dplyr::bind_rows(lapply(seq_along(suite$spatial), function(i) {
-      data.frame(
-        model = "SPDE",
-        cutoff_km = suite$cutoffs_km[[i]],
-        AIC = stats::AIC(suite$spatial[[i]]),
-        mesh_vertices = mesh_vertex_count(suite$meshes[[i]])
-      )
-    }))
+  aic <- data.frame(
+    model = labels, cutoff_km = cutoffs,
+    AIC = vapply(models, stats::AIC, numeric(1L)), mesh_vertices = vertices,
+    row.names = NULL
   )
   aic$delta_AIC <- aic$AIC - min(aic$AIC, na.rm = TRUE)
   list(fixed = fixed, random_parameters = random_parameters, aic = aic)
+}
+
+spde_sanity_log <- function(suite) {
+  models <- c(list(nonspatial = suite$nonspatial, coordinate_trend = suite$trend),
+              suite$spatial)
+  models <- Filter(Negate(is.null), models)
+  unlist(lapply(names(models), function(name) {
+    logged <- character()
+    output <- utils::capture.output(withCallingHandlers(
+      sdmTMB::sanity(models[[name]]),
+      message = function(m) {
+        logged <<- c(logged, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      },
+      warning = function(w) {
+        logged <<- c(logged, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ))
+    c(paste0("Model: ", name), output, logged, "")
+  }), use.names = FALSE)
 }
 
 compare_fixed_effects <- function(tidy_fixed, primary_cutoff_km) {
@@ -738,6 +740,7 @@ make_dharma_residuals <- function(model, nsim = 500, seed = 37) {
   sdmTMB::dharma_residuals(
     simulations,
     model,
+    plot = FALSE,
     return_DHARMa = TRUE
   )
 }
@@ -772,7 +775,11 @@ dharma_spatial_test_from_residuals <- function(
     y = locations$Y,
     plot = FALSE
   )
-  estimates <- test$estimate
+  estimates <- test$statistic
+  if (!"observed" %in% names(estimates) && length(test$estimate)) {
+    estimates <- test$estimate
+  }
+  if (!length(estimates)) stop("DHARMa did not return Moran's I.", call. = FALSE)
   observed <- if ("observed" %in% names(estimates)) {
     unname(estimates[["observed"]])
   } else {

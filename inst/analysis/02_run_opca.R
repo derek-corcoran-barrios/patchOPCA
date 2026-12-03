@@ -1,11 +1,11 @@
-library(patchFPCA)
+library(patchOPCA)
 
-reordered_dir <- Sys.getenv("PATCHFPCA_REORDERED_DIR", unset = NA_character_)
-results_dir <- Sys.getenv("PATCHFPCA_RESULTS_DIR", unset = NA_character_)
+reordered_dir <- Sys.getenv("PATCHOPCA_REORDERED_DIR", unset = NA_character_)
+results_dir <- Sys.getenv("PATCHOPCA_RESULTS_DIR", unset = NA_character_)
 
 if (is.na(reordered_dir) || is.na(results_dir)) {
   stop(
-    "Set PATCHFPCA_REORDERED_DIR and PATCHFPCA_RESULTS_DIR before running.",
+    "Set PATCHOPCA_REORDERED_DIR and PATCHOPCA_RESULTS_DIR before running.",
     call. = FALSE
   )
 }
@@ -13,7 +13,7 @@ if (is.na(reordered_dir) || is.na(results_dir)) {
 reordered <- read_reordered_data(reordered_dir)
 
 # Exact settings used by the supplied manuscript scripts.
-results <- run_all_fpca(
+results <- run_all_opca(
   data_rds = reordered$data,
   k_max = 5L,
   seed = 37L,
@@ -22,7 +22,7 @@ results <- run_all_fpca(
   log_transform = TRUE
 )
 
-save_fpca_results(results, results_dir)
+save_opca_results(results, results_dir)
 
 # Recommended pre-submission sensitivity comparison for every scenario.
 pooled <- pool_distance_profiles(reordered$data, k_max = 5L)

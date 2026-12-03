@@ -1,13 +1,13 @@
-library(patchFPCA)
+library(patchOPCA)
 
-results_dir <- Sys.getenv("PATCHFPCA_RESULTS_DIR", unset = NA_character_)
+results_dir <- Sys.getenv("PATCHOPCA_RESULTS_DIR", unset = NA_character_)
 if (is.na(results_dir)) {
-  stop("Set PATCHFPCA_RESULTS_DIR before running.", call. = FALSE)
+  stop("Set PATCHOPCA_RESULTS_DIR before running.", call. = FALSE)
 }
 
-results_file <- file.path(results_dir, "patch_fpca_results.rds")
+results_file <- file.path(results_dir, "patch_opca_results.rds")
 if (!file.exists(results_file)) {
-  stop("Run 02_run_fpca.R first; results file is missing.", call. = FALSE)
+  stop("Run 02_run_opca.R first; results file is missing.", call. = FALSE)
 }
 results <- readRDS(results_file)
 

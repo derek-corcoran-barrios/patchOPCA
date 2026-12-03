@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnostics.R
 \name{species_rank_correlations}
 \alias{species_rank_correlations}
-\title{Correlate species positions across FPCA scenarios}
+\title{Correlate species positions across OPCA scenarios}
 \usage{
 species_rank_correlations(
   results,
@@ -24,5 +24,5 @@ species_rank_correlations(
 A scenario-by-scenario correlation matrix.
 }
 \description{
-Correlate species positions across FPCA scenarios
+Correlate species positions across OPCA scenarios
 }

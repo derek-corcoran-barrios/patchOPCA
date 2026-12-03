@@ -1,5 +1,5 @@
 library(testthat)
-library(patchFPCA)
+library(patchOPCA)
 
-test_check("patchFPCA")
+test_check("patchOPCA")
 

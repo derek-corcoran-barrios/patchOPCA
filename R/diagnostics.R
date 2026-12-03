@@ -8,7 +8,7 @@
 
 #' Test whether component loadings are approximately constant over rank
 #'
-#' @param results_list Named list of FPCA results.
+#' @param results_list Named list of OPCA results.
 #' @param slope_thresh Absolute slope below which a loading vector is labelled
 #'   practically constant.
 #' @param pc Component number.
@@ -222,7 +222,7 @@ species_centroid_table <- function(
   Reduce(function(x, y) merge(x, y, by = "species", all = TRUE), scenario_tables)
 }
 
-#' Correlate species positions across FPCA scenarios
+#' Correlate species positions across OPCA scenarios
 #'
 #' @param results Named list of scenario results.
 #' @param statistic Use component means or medians.
@@ -236,10 +236,11 @@ species_rank_correlations <- function(
     component = 1L,
     method = "spearman") {
   table <- species_centroid_table(results, statistic, component)
-  stats::cor(table[-1L], method = method, use = "pairwise.complete.obs")
+  scores <- table[-1L]
+  suppressWarnings(stats::cor(scores, scores, method = method, use = "pairwise.complete.obs"))
 }
 
-#' Rank species across FPCA scenarios
+#' Rank species across OPCA scenarios
 #'
 #' @param results Named list of scenario results.
 #' @param statistic Use component means or medians.
@@ -265,7 +266,7 @@ rank_species_across_scenarios <- function(
   ranks
 }
 
-#' Compare centred and uncentred FPCA fits
+#' Compare centred and uncentred OPCA fits
 #'
 #' @param profiles Numeric ordered-distance profiles.
 #' @param species Species identifier per profile.
@@ -282,7 +283,7 @@ compare_centering <- function(
     balance = TRUE,
     seed = 37L,
     scale. = FALSE) {
-  uncentred <- fit_patch_fpca(
+  uncentred <- fit_patch_opca(
     profiles, species,
     log_transform = log_transform,
     balance = balance,
@@ -290,7 +291,7 @@ compare_centering <- function(
     center = FALSE,
     scale. = scale.
   )
-  centred <- fit_patch_fpca(
+  centred <- fit_patch_opca(
     profiles, species,
     log_transform = log_transform,
     balance = balance,
@@ -323,3 +324,81 @@ compare_centering <- function(
   list(uncentred = uncentred, centred = centred, summary = summary_table)
 }
 
+
+#' Compare candidate shapes of the loadings over neighbour rank
+#'
+#' The manuscript compares a constant, linear trend and exponential curve
+#' using Gaussian likelihoods on the same loading scale. The quadratic
+#' candidate can be added when more than three ranks are available.
+#'
+#' @param results Named list of scenario fits.
+#' @param pc Component number.
+#' @param include_quadratic Include an optional quadratic candidate.
+#' @return A list with a `comparison` table of AIC by candidate and a
+#'   `best` table with the best model and its fit statistics by scenario.
+#'   The slope and p-value describe the rank term (exponential rate for the
+#'   exponential model). They are missing for the constant and quadratic fits.
+#' @export
+compare_loading_shapes <- function(results, pc = 1L, include_quadratic = FALSE) {
+  if (!is.list(results) || !length(results) || is.null(names(results))) {
+    stop("results must be a non-empty named list.", call. = FALSE)
+  }
+  rows <- lapply(names(results), function(scheme) {
+    phi <- .component_vector(results[[scheme]], pc)
+    if (length(phi) < 3L || any(!is.finite(phi))) {
+      stop("Loading-shape comparisons require at least three finite ranks.", call. = FALSE)
+    }
+    rank <- seq_along(phi)
+    constant <- stats::lm(phi ~ 1, data = data.frame(phi))
+    linear <- stats::lm(phi ~ rank)
+    # Centering the rank reduces correlation between amplitude and rate.
+    centered_rank <- rank - mean(rank)
+    amplitude <- mean(phi)
+    rate <- unname(stats::coef(linear)[2L]) / amplitude
+    exponential <- NULL
+    if (is.finite(rate) && diff(range(phi)) > 0) {
+      exponential <- tryCatch(
+        stats::nls(phi ~ amplitude * exp(rate * centered_rank),
+                   start = list(amplitude = amplitude, rate = rate),
+                   control = stats::nls.control(scaleOffset = 1e-12)),
+        error = function(e) NULL
+      )
+    }
+    fits <- list(Constant = constant, Linear = linear, Exponential = exponential)
+    if (isTRUE(include_quadratic)) {
+      fits["Quadratic"] <- list(if (length(phi) > 3L) stats::lm(phi ~ rank + I(rank^2)))
+    }
+    aic <- vapply(fits, function(fit) {
+      if (is.null(fit)) NA_real_ else stats::AIC(fit)
+    }, numeric(1L))
+    if (diff(range(phi)) == 0) {
+      aic[] <- NA_real_
+      aic["Constant"] <- -Inf
+    }
+    best_name <- names(aic)[which.min(aic)]
+    fit <- fits[[best_name]]
+    coefficient <- if (best_name %in% c("Linear", "Exponential")) {
+      summary(fit)$coefficients[2L, c(1L, 4L)]
+    } else {
+      c(NA_real_, NA_real_)
+    }
+    ss_total <- sum((phi - mean(phi))^2)
+    list(
+      comparison = data.frame(
+        scheme = scheme, component = pc, model = names(fits),
+        AIC = unname(aic), best = names(fits) == best_name
+      ),
+      best = data.frame(
+        scheme = scheme, component = pc, model = best_name,
+        slope = coefficient[[1L]], p_value = coefficient[[2L]],
+        r_squared = if (ss_total > 0) 1 - sum(stats::residuals(fit)^2) / ss_total else NA_real_,
+        cv = stats::sd(phi) / abs(mean(phi)), range = diff(range(phi)),
+        AIC = unname(aic[best_name])
+      )
+    )
+  })
+  list(
+    comparison = do.call(rbind, lapply(rows, `[[`, "comparison")),
+    best = do.call(rbind, lapply(rows, `[[`, "best"))
+  )
+}

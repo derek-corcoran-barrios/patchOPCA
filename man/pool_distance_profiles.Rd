@@ -4,7 +4,7 @@
 \alias{pool_distance_profiles}
 \title{Pool distance profiles across species within scenarios}
 \usage{
-pool_distance_profiles(data_rds, schemes = default_fpca_schemes(), k_max = 5L)
+pool_distance_profiles(data_rds, schemes = default_opca_schemes(), k_max = 5L)
 }
 \arguments{
 \item{data_rds}{Named list of reordered distance data frames.}

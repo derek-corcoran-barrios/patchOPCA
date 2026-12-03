@@ -3,7 +3,7 @@ test_that("uncentred fit matches prcomp", {
   profiles <- matrix(stats::rexp(40), nrow = 8, ncol = 5)
   species <- rep(c("species_a", "species_b"), each = 4)
 
-  fit <- fit_patch_fpca(
+  fit <- fit_patch_opca(
     profiles,
     species,
     log_transform = TRUE,
@@ -24,8 +24,8 @@ test_that("uncentred fit matches prcomp", {
 
 test_that("projection applies the fitted preprocessing", {
   profiles <- matrix(seq_len(30), nrow = 6, ncol = 5)
-  fit <- fit_patch_fpca(profiles, balance = FALSE)
-  projected <- project_patch_fpca(fit, profiles)
+  fit <- fit_patch_opca(profiles, balance = FALSE)
+  projected <- project_patch_opca(fit, profiles)
   expect_equal(unname(as.matrix(projected)), unname(as.matrix(fit$scores)))
 })
 

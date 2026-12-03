@@ -1,22 +1,22 @@
-Package: patchFPCA
+Package: patchOPCA
 Type: Package
-Title: Functional PCA of Habitat-Patch Distance Profiles
-Version: 0.1.1
+Title: Ordinal Principal Component Analysis of Habitat-Patch Distances
+Version: 0.2.0
 Authors@R: c(
     person(given = "Nathalie Puggaard Elkær A", family = "Ibsen",
            role = "aut", comment = "Author of the supplied analysis scripts"),
     person(given = "Derek", family = "Corcoran",
-           email = "maintainer@example.org", role = c("cre", "ctb"),
-           comment = "Package maintainer; replace placeholder email before publication")
+           email = "derek.corcoran.barrios@gmail.com", role = c("cre", "ctb"))
     )
-Description: Reproducible preprocessing, balanced functional principal
-    component analysis, patch projection, and diagnostic tests for ordered
-    nearest-neighbour habitat-patch distance profiles. The default analysis
-    reproduces the supplied manuscript scripts by fitting an uncentred,
-    unscaled principal component analysis to log-transformed profiles, while
-    also supporting conventional column-centred sensitivity analyses.
+Description: Ordinal principal component analysis (OPCA) of ordered
+    nearest-neighbour habitat-patch distance profiles. Supports exact
+    polygon-edge distances, species-balanced fitting, patch projection,
+    neighbourhood and patch-correction sensitivity, landscape metrics, and
+    spatial inference. The manuscript workflow fits uncentred, unscaled
+    principal components to log-transformed profiles.
 License: MIT + file LICENSE
 Encoding: UTF-8
+LazyData: true
 Depends: R (>= 4.1.0)
 Suggests:
     adespatial,
@@ -24,6 +24,7 @@ Suggests:
     DHARMa,
     dplyr,
     ggplot2,
+    igraph,
     knitr,
     readr,
     rmarkdown,
@@ -31,7 +32,9 @@ Suggests:
     sf,
     testthat (>= 3.0.0),
     vegan
+VignetteBuilder: knitr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.0
-URL: https://github.com/derek-corcoran-barrios/patchFPCA
+Config/roxygen2/version: 8.1.1
+URL: https://derek-corcoran-barrios.github.io/patchFPCA/,
+    https://github.com/derek-corcoran-barrios/patchFPCA
 BugReports: https://github.com/derek-corcoran-barrios/patchFPCA/issues

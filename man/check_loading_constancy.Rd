@@ -7,7 +7,7 @@
 check_loading_constancy(results_list, slope_thresh = 0.04, pc = 1L)
 }
 \arguments{
-\item{results_list}{Named list of FPCA results.}
+\item{results_list}{Named list of OPCA results.}
 
 \item{slope_thresh}{Absolute slope below which a loading vector is labelled
 practically constant.}

@@ -3,7 +3,7 @@
 #' @return A character vector containing the six scenarios used in the
 #'   manuscript.
 #' @export
-default_fpca_schemes <- function() {
+default_opca_schemes <- function() {
   c(
     "broad_High", "broad_Medium", "broad_Low",
     "narrow_High", "narrow_Medium", "narrow_Low"
@@ -22,7 +22,8 @@ default_fpca_schemes <- function() {
 }
 
 .assert_positive_integer <- function(x, name) {
-  if (length(x) != 1L || is.na(x) || x < 1 || x != as.integer(x)) {
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) ||
+      x < 1 || x > .Machine$integer.max || x != floor(x)) {
     stop(name, " must be one positive integer.", call. = FALSE)
   }
   as.integer(x)
@@ -39,6 +40,7 @@ default_fpca_schemes <- function() {
 #' @param neighbor_col Name of the neighbouring-patch identifier column.
 #' @param distance_col Name of the numeric distance column.
 #' @param min_neighbors Minimum number of records required for a focal patch.
+#' @param max_neighbors Optional limit on the number of ranks retained.
 #' @return A list with `distances` and `metadata` data frames.
 #' @export
 reorder_distance_data <- function(
@@ -46,12 +48,19 @@ reorder_distance_data <- function(
     id_col = "final_id_1",
     neighbor_col = "final_id_2",
     distance_col = "distance_m",
-    min_neighbors = 5L) {
+    min_neighbors = 5L,
+    max_neighbors = NULL) {
   if (!is.data.frame(data)) {
     stop("data must be a data frame.", call. = FALSE)
   }
   .assert_columns(data, c(id_col, neighbor_col, distance_col))
   min_neighbors <- .assert_positive_integer(min_neighbors, "min_neighbors")
+  if (!is.null(max_neighbors)) {
+    max_neighbors <- .assert_positive_integer(max_neighbors, "max_neighbors")
+    if (max_neighbors < min_neighbors) {
+      stop("max_neighbors must be at least min_neighbors.", call. = FALSE)
+    }
+  }
 
   if (!is.numeric(data[[distance_col]])) {
     stop(distance_col, " must be numeric.", call. = FALSE)
@@ -60,54 +69,43 @@ reorder_distance_data <- function(
     stop(id_col, " must not contain missing values.", call. = FALSE)
   }
 
-  groups <- split(
-    seq_len(nrow(data)),
-    as.character(data[[id_col]]),
-    drop = TRUE
+  # Sort once and fill the wide columns directly, including ragged groups.
+  ids <- as.character(data[[id_col]])
+  group_id <- match(ids, sort(unique(ids)))
+  ordered <- order(group_id, data[[distance_col]], na.last = TRUE, method = "radix")
+  counts <- tabulate(group_id)
+  keep_group <- counts >= min_neighbors
+
+  if (!any(keep_group)) {
+    distances <- stats::setNames(list(data[[id_col]][FALSE],
+                                      data[[distance_col]][FALSE]),
+                                 c(id_col, "distance_1"))
+    metadata <- stats::setNames(list(data[[id_col]][FALSE],
+                                     data[[neighbor_col]][FALSE]),
+                                c(id_col, "id_1"))
+    return(list(distances = as.data.frame(distances),
+                metadata = as.data.frame(metadata)))
+  }
+
+  ordered <- ordered[rep(keep_group, counts)]
+  counts <- counts[keep_group]
+  ranks <- sequence(counts)
+  first_rows <- ordered[ranks == 1L]
+  groups <- rep(seq_along(counts), counts)
+  last_rank <- max(counts)
+  if (!is.null(max_neighbors)) last_rank <- min(last_rank, max_neighbors)
+  retained <- which(ranks <= last_rank)
+  by_rank <- split(retained, ranks[retained])
+  distances <- metadata <- stats::setNames(
+    data.frame(data[[id_col]][first_rows]), id_col
   )
-  groups <- groups[lengths(groups) >= min_neighbors]
 
-  empty_result <- function(prefix, prototype) {
-    out <- data.frame(row.names = integer(0))
-    out[[id_col]] <- data[[id_col]][FALSE]
-    out[[paste0(prefix, "1")]] <- prototype[FALSE]
-    out
-  }
-
-  if (!length(groups)) {
-    return(list(
-      distances = empty_result("distance_", data[[distance_col]]),
-      metadata = empty_result("id_", data[[neighbor_col]])
-    ))
-  }
-
-  ordered_groups <- lapply(groups, function(index) {
-    index[order(data[[distance_col]][index], na.last = TRUE)]
-  })
-  first_rows <- vapply(ordered_groups, function(index) index[[1L]], integer(1L))
-  max_neighbors <- max(lengths(ordered_groups))
-
-  distances <- data.frame(.row = seq_along(ordered_groups))
-  distances[[id_col]] <- data[[id_col]][first_rows]
-  distances$.row <- NULL
-
-  metadata <- data.frame(.row = seq_along(ordered_groups))
-  metadata[[id_col]] <- data[[id_col]][first_rows]
-  metadata$.row <- NULL
-
-  distance_na <- data[[distance_col]][NA_integer_]
-  neighbor_na <- data[[neighbor_col]][NA_integer_]
-
-  for (rank in seq_len(max_neighbors)) {
-    distance_values <- lapply(ordered_groups, function(index) {
-      if (length(index) >= rank) data[[distance_col]][index[[rank]]] else distance_na
-    })
-    neighbor_values <- lapply(ordered_groups, function(index) {
-      if (length(index) >= rank) data[[neighbor_col]][index[[rank]]] else neighbor_na
-    })
-
-    distances[[paste0("distance_", rank)]] <- do.call(c, distance_values)
-    metadata[[paste0("id_", rank)]] <- do.call(c, neighbor_values)
+  for (rank in seq_len(last_rank)) {
+    positions <- by_rank[[rank]]
+    rows <- rep(NA_integer_, length(counts))
+    rows[groups[positions]] <- ordered[positions]
+    distances[[paste0("distance_", rank)]] <- data[[distance_col]][rows]
+    metadata[[paste0("id_", rank)]] <- data[[neighbor_col]][rows]
   }
 
   rownames(distances) <- NULL
@@ -128,7 +126,8 @@ reorder_distance_file <- function(
     id_col = "final_id_1",
     neighbor_col = "final_id_2",
     distance_col = "distance_m",
-    min_neighbors = 5L) {
+    min_neighbors = 5L,
+    max_neighbors = NULL) {
   if (!file.exists(file)) {
     stop("Input file does not exist: ", file, call. = FALSE)
   }
@@ -139,7 +138,8 @@ reorder_distance_file <- function(
     id_col = id_col,
     neighbor_col = neighbor_col,
     distance_col = distance_col,
-    min_neighbors = min_neighbors
+    min_neighbors = min_neighbors,
+    max_neighbors = max_neighbors
   )
 
   base_name <- tools::file_path_sans_ext(basename(file))
@@ -175,7 +175,8 @@ reorder_distance_files <- function(
     id_col = "final_id_1",
     neighbor_col = "final_id_2",
     distance_col = "distance_m",
-    min_neighbors = 5L) {
+    min_neighbors = 5L,
+    max_neighbors = NULL) {
   if (!dir.exists(input_dir)) {
     stop("input_dir does not exist: ", input_dir, call. = FALSE)
   }
@@ -191,7 +192,8 @@ reorder_distance_files <- function(
       id_col = id_col,
       neighbor_col = neighbor_col,
       distance_col = distance_col,
-      min_neighbors = min_neighbors
+      min_neighbors = min_neighbors,
+      max_neighbors = max_neighbors
     )
   })
   do.call(rbind, manifests)
@@ -233,6 +235,7 @@ extract_distances <- function(df, k_max = 5L) {
     stop("df must be a data frame.", call. = FALSE)
   }
   k_max <- .assert_positive_integer(k_max, "k_max")
+  df <- as.data.frame(df)
   distance_columns <- paste0("distance_", seq_len(k_max))
   .assert_columns(df, distance_columns, "df")
   if (!all(vapply(df[distance_columns], is.numeric, logical(1L)))) {
@@ -257,7 +260,7 @@ extract_distances <- function(df, k_max = 5L) {
 #' @export
 pool_distance_profiles <- function(
     data_rds,
-    schemes = default_fpca_schemes(),
+    schemes = default_opca_schemes(),
     k_max = 5L) {
   if (!is.list(data_rds) || is.null(names(data_rds))) {
     stop("data_rds must be a named list of data frames.", call. = FALSE)

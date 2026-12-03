@@ -1,0 +1,86 @@
+---
+title: "Comparing habitat patch connectivity with patchOPCA"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Comparing habitat patch connectivity with patchOPCA}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 4)
+```
+
+## Load the example landscapes
+
+`opca_demo` contains edge distances and classical landscape metrics for three fictional species.
+Each species has a broad and a narrow map at three nested quality thresholds.
+The same habitat polygons were grouped at gap thresholds of 0, 10 and 20 metres.
+
+```{r data}
+library(patchOPCA)
+
+names(opca_demo$distances)
+head(opca_demo$distances$zero[[1]], 4)
+```
+
+## Fit OPCA by habitat definition
+
+Each fitting row contains the log-transformed distances for a single patch.
+The training sample uses equal numbers of patches per species within each habitat definition.
+The fitted loadings then project all patches with five complete neighbour distances.
+
+```{r fit}
+ordered <- lapply(opca_demo$distances$zero, function(records) {
+  reorder_distance_data(records, min_neighbors = 5)$distances
+})
+fits <- run_all_opca(ordered, k_max = 5, orient_pc1 = TRUE)
+summary(fits$broad_High)
+```
+
+The manuscript uses uncentred and unscaled OPCA, so the component shares describe uncentred inertia.
+With same-sign loadings and the component orientation used here, larger OPCA1 scores indicate shorter neighbour distances.
+
+```{r loadings, fig.cap="Loadings across neighbour ranks in the broad high-quality example."}
+plot(fits$broad_High, which = "loadings")
+```
+
+## Compare corrections and neighbour counts
+
+The file-based workflow reads one RDS per species, habitat definition and correction.
+To try it with the bundled data, first write the example files to a temporary directory.
+
+```{r sensitivity}
+demo_dir <- tempfile("patch-opca-demo-")
+dir.create(demo_dir)
+
+for (variant in names(opca_demo$distances)) {
+  records <- opca_demo$distances[[variant]]
+  for (name in names(records)) {
+    saveRDS(records[[name]], file.path(demo_dir, paste0(name, ".rds")))
+  }
+}
+
+result <- run_opca_sensitivity(
+  raw_dirs = setNames(rep(demo_dir, 3), names(opca_demo$distances)),
+  metrics = opca_demo$metrics,
+  output_dir = file.path(demo_dir, "Results"),
+  k_values = c(5, 4, 3),
+  plots = FALSE
+)
+knitr::kable(aggregate(n_profiles ~ variant + k, result$manifest, sum),
+             caption = "Number of eligible patches across the six habitat definitions.")
+```
+
+Within each correction, the three- and four-rank fits use the first ranks of the complete five-rank profiles.
+The combined rank table lets us see how species ordering responds to a change in patch definition.
+
+```{r ranks}
+knitr::kable(
+  subset(result$species_ranks, k == 5, c(variant, species, broad_High, narrow_High)),
+  caption = "Five-rank isolation ranks for the high-quality maps. Rank 1 is most isolated."
+)
+```
+
+To analyse your own maps, start with one polygon layer per species and habitat definition and use `build_patch_distances()`, or use your existing edge-distance records.
+See the package README for input filenames and the spatial report workflow.

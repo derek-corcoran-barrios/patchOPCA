@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnostics.R
 \name{rank_species_across_scenarios}
 \alias{rank_species_across_scenarios}
-\title{Rank species across FPCA scenarios}
+\title{Rank species across OPCA scenarios}
 \usage{
 rank_species_across_scenarios(
   results,
@@ -28,5 +28,5 @@ manuscript script's one-decimal ranking when `digits = 1`.}
 Wide data frame of integer ranks.
 }
 \description{
-Rank species across FPCA scenarios
+Rank species across OPCA scenarios
 }

@@ -9,3 +9,4 @@ inst/analysis/*_files/
 inst/analysis/*.pdf
 inst/analysis/*.tex
 inst/analysis/spatial-output/
+docs/

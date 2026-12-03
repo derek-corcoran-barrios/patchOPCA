@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnostics.R
 \name{compare_centering}
 \alias{compare_centering}
-\title{Compare centred and uncentred FPCA fits}
+\title{Compare centred and uncentred OPCA fits}
 \usage{
 compare_centering(
   profiles,
@@ -30,5 +30,5 @@ compare_centering(
 A list containing both fits and a one-row comparison summary.
 }
 \description{
-Compare centred and uncentred FPCA fits
+Compare centred and uncentred OPCA fits
 }

@@ -6,46 +6,60 @@
 \usage{
 render_spatial_report(
   project_root = ".",
-  fpca_results_dir = "Results",
+  opca_results_dir = "Results",
   patch_dir = "Species_PatchDistances",
-  spatial_output_dir = "Results/spatial_autocorrelation",
+  spatial_output_dir = NULL,
   merge_variant = c("20m", "10m", "zero"),
   report_dir = NULL,
   output_file = NULL,
-  quiet = FALSE
+  quiet = FALSE,
+  area_transform = c("log_m2", "log1p_ha"),
+  residual_nsim = NULL,
+  output_format = c("pdf", "html"),
+  fpca_results_dir = NULL
 )
 }
 \arguments{
 \item{project_root}{Existing project directory containing the analysis
 inputs, or to which relative input paths refer.}
 
-\item{fpca_results_dir}{Directory containing \code{patch_fpca_results.rds},
-relative to \code{project_root} unless absolute.}
+\item{opca_results_dir}{Directory containing `patch_opca_results.rds`,
+relative to `project_root` unless absolute.}
 
 \item{patch_dir}{Directory containing the patch shapefiles and matching
-lookup/area tables, relative to \code{project_root} unless absolute.}
+lookup/area tables, relative to `project_root` unless absolute.}
 
 \item{spatial_output_dir}{Directory for fitted models and result tables,
-relative to \code{project_root} unless absolute.}
+relative to `project_root` unless absolute. The default uses a directory
+for each correction and area transformation.}
 
-\item{merge_variant}{Patch correction used to generate the FPCA inputs.}
+\item{merge_variant}{Patch correction used to generate the OPCA inputs.}
 
 \item{report_dir}{Writable directory into which the report sources, cache,
-and PDF are copied or generated, relative to \code{project_root} unless
-absolute. When \code{NULL}, uses
-\code{spatial-report/<merge_variant>}.}
+and report are copied or generated, relative to `project_root` unless
+absolute. When `NULL`, uses `spatial-report/<merge_variant>/<area_transform>`.}
 
-\item{output_file}{PDF filename. Supply a filename, not a directory path.
-When \code{NULL}, includes \code{merge_variant} in the filename.}
+\item{output_file}{Report filename. When `NULL`, includes the correction
+and area transformation.}
 
-\item{quiet}{Passed to \code{rmarkdown::render()}.}
+\item{quiet}{Passed to [rmarkdown::render()].}
+
+\item{area_transform}{Area form, either `"log_m2"` for log square metres
+or `"log1p_ha"` for log(1 + area in hectares), the manuscript's main form.}
+
+\item{residual_nsim}{Number of DHARMa simulations. Zero disables the tests.
+The default is zero for unbuffered patches and 500 for buffered patches.}
+
+\item{output_format}{Render a PDF (requires LaTeX) or an HTML report.}
+
+\item{fpca_results_dir}{Legacy name for `opca_results_dir`.}
 }
 \value{
-Invisibly, the normalized path to the rendered PDF.
+Invisibly, the normalized path to the rendered report.
 }
 \description{
-Locates the report bundled with an installed \code{patchFPCA} package, copies the
+Locates the report bundled with an installed `patchOPCA` package, copies the
 R Markdown source, helper functions, and bibliography to a writable project
-directory, and renders the bookdown PDF there. This avoids relying on a
-source-repository path such as \code{inst/analysis/...}.
+directory, and renders the bookdown report there. This avoids relying on a
+source-repository path such as `inst/analysis/...`.
 }

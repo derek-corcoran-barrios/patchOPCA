@@ -1,45 +1,70 @@
 #' Render the spatial-autocorrelation robustness report
 #'
-#' Locates the report bundled with an installed `patchFPCA` package, copies the
+#' Locates the report bundled with an installed `patchOPCA` package, copies the
 #' R Markdown source, helper functions, and bibliography to a writable project
-#' directory, and renders the bookdown PDF there. This avoids relying on a
+#' directory, and renders the bookdown report there. This avoids relying on a
 #' source-repository path such as `inst/analysis/...`.
 #'
 #' @param project_root Existing project directory containing the analysis
 #'   inputs, or to which relative input paths refer.
-#' @param fpca_results_dir Directory containing `patch_fpca_results.rds`,
+#' @param opca_results_dir Directory containing `patch_opca_results.rds`,
 #'   relative to `project_root` unless absolute.
 #' @param patch_dir Directory containing the patch shapefiles and matching
 #'   lookup/area tables, relative to `project_root` unless absolute.
 #' @param spatial_output_dir Directory for fitted models and result tables,
-#'   relative to `project_root` unless absolute.
-#' @param merge_variant Patch correction used to generate the FPCA inputs.
+#'   relative to `project_root` unless absolute. The default uses a directory
+#'   for each correction and area transformation.
+#' @param merge_variant Patch correction used to generate the OPCA inputs.
 #' @param report_dir Writable directory into which the report sources, cache,
-#'   and PDF are copied or generated, relative to `project_root` unless
-#'   absolute. When `NULL`, uses `spatial-report/<merge_variant>`.
-#' @param output_file PDF filename. Supply a filename, not a directory path.
-#'   When `NULL`, includes `merge_variant` in the filename.
+#'   and report are copied or generated, relative to `project_root` unless
+#'   absolute. When `NULL`, uses `spatial-report/<merge_variant>/<area_transform>`.
+#' @param output_file Report filename. When `NULL`, includes the correction
+#'   and area transformation.
 #' @param quiet Passed to [rmarkdown::render()].
-#' @return Invisibly, the normalized path to the rendered PDF.
+#' @param area_transform Area form, either `"log_m2"` for log square metres
+#'   or `"log1p_ha"` for log(1 + area in hectares), the manuscript's main form.
+#' @param residual_nsim Number of DHARMa simulations. Zero disables the tests.
+#'   The default is zero for unbuffered patches and 500 for buffered patches.
+#' @param fpca_results_dir Legacy name for `opca_results_dir`.
+#' @param output_format Render a PDF (requires LaTeX) or an HTML report.
+#' @return Invisibly, the normalized path to the rendered report.
 #' @export
 render_spatial_report <- function(
     project_root = ".",
-    fpca_results_dir = "Results",
+    opca_results_dir = "Results",
     patch_dir = "Species_PatchDistances",
-    spatial_output_dir = "Results/spatial_autocorrelation",
+    spatial_output_dir = NULL,
     merge_variant = c("20m", "10m", "zero"),
     report_dir = NULL,
     output_file = NULL,
-    quiet = FALSE) {
+    quiet = FALSE,
+    area_transform = c("log_m2", "log1p_ha"),
+    residual_nsim = NULL,
+    output_format = c("pdf", "html"),
+    fpca_results_dir = NULL) {
+  if (!is.null(fpca_results_dir)) {
+    if (!missing(opca_results_dir)) {
+      stop("Supply only opca_results_dir.", call. = FALSE)
+    }
+    opca_results_dir <- fpca_results_dir
+  }
   merge_variant <- match.arg(merge_variant)
+  area_transform <- match.arg(area_transform)
+  output_format <- match.arg(output_format)
+  if (is.null(residual_nsim)) residual_nsim <- if (merge_variant == "zero") 0L else 500L
+  if (!is.numeric(residual_nsim) || length(residual_nsim) != 1L ||
+      !is.finite(residual_nsim) || residual_nsim < 0 || residual_nsim != floor(residual_nsim)) {
+    stop("residual_nsim must be a non-negative integer.", call. = FALSE)
+  }
   if (is.null(report_dir)) {
-    report_dir <- file.path("spatial-report", merge_variant)
+    report_dir <- file.path("spatial-report", merge_variant, area_transform)
+  }
+  if (is.null(spatial_output_dir)) {
+    spatial_output_dir <- file.path("Results", "spatial_autocorrelation", merge_variant, area_transform)
   }
   if (is.null(output_file)) {
     output_file <- paste0(
-      "patchFPCA_spatial_autocorrelation_",
-      merge_variant,
-      ".pdf"
+      "patchOPCA_spatial_autocorrelation_", merge_variant, "_", area_transform, ".", output_format
     )
   }
 
@@ -65,17 +90,18 @@ render_spatial_report <- function(
     )
   }
 
-  resolved_results_dir <- resolve_project_path(fpca_results_dir)
+  resolved_results_dir <- resolve_project_path(opca_results_dir)
   expected_results_file <- file.path(
     resolved_results_dir,
-    "patch_fpca_results.rds"
+    "patch_opca_results.rds"
   )
-  if (!file.exists(expected_results_file)) {
+  legacy_results_file <- file.path(resolved_results_dir, "patch_fpca_results.rds")
+  if (!any(file.exists(c(expected_results_file, legacy_results_file)))) {
     stop(
       "Cannot render the spatial report because this file is missing: ",
       expected_results_file, ". ",
-      "Set fpca_results_dir to the directory containing patch_fpca_results.rds, ",
-      "or generate it with patchFPCA::save_fpca_results().",
+      "Set opca_results_dir to the directory containing patch_opca_results.rds, ",
+      "or generate it with patchOPCA::save_opca_results().",
       call. = FALSE
     )
   }
@@ -98,7 +124,7 @@ render_spatial_report <- function(
     stop("output_file must be a filename; use report_dir to choose its directory.", call. = FALSE)
   }
 
-  source_dir <- system.file("analysis", package = "patchFPCA")
+  source_dir <- system.file("analysis", package = "patchOPCA")
   report_files <- c(
     "04_spatial_autocorrelation.Rmd",
     "spatial_analysis_helpers.R",
@@ -107,8 +133,8 @@ render_spatial_report <- function(
   source_files <- file.path(source_dir, report_files)
   if (!nzchar(source_dir) || any(!file.exists(source_files))) {
     stop(
-      "The installed patchFPCA package does not contain the spatial report. ",
-      "Install patchFPCA version 0.1.1 or later.",
+      "The installed patchOPCA package does not contain the spatial report. ",
+      "Reinstall patchOPCA with its analysis files.",
       call. = FALSE
     )
   }
@@ -124,14 +150,17 @@ render_spatial_report <- function(
 
   rendered <- rmarkdown::render(
     input = file.path(report_dir, "04_spatial_autocorrelation.Rmd"),
+    output_format = if (output_format == "pdf") "bookdown::pdf_document2" else "bookdown::html_document2",
     output_file = output_file,
     output_dir = report_dir,
     params = list(
       project_root = project_root,
-      fpca_results_dir = fpca_results_dir,
+      opca_results_dir = opca_results_dir,
       patch_dir = patch_dir,
       spatial_output_dir = spatial_output_dir,
-      merge_variant = merge_variant
+      merge_variant = merge_variant,
+      area_transform = area_transform,
+      residual_nsim = residual_nsim
     ),
     envir = new.env(parent = globalenv()),
     quiet = quiet
