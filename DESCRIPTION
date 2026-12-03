@@ -35,6 +35,6 @@ Suggests:
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.1
-URL: https://derek-corcoran-barrios.github.io/patchFPCA/,
-    https://github.com/derek-corcoran-barrios/patchFPCA
-BugReports: https://github.com/derek-corcoran-barrios/patchFPCA/issues
+URL: https://derek-corcoran-barrios.github.io/patchOPCA/,
+    https://github.com/derek-corcoran-barrios/patchOPCA
+BugReports: https://github.com/derek-corcoran-barrios/patchOPCA/issues

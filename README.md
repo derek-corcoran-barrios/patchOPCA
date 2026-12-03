@@ -41,7 +41,7 @@ You can also install the GitHub version.
 
 ``` r
 # install.packages("remotes")
-remotes::install_github("derek-corcoran-barrios/patchFPCA")
+remotes::install_github("derek-corcoran-barrios/patchOPCA")
 ```
 
 ``` r
